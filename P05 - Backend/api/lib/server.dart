@@ -8,9 +8,10 @@ import 'config/app_config.dart';
 import 'database/postgres/postgres_database.dart';
 
 import 'repositories/users_repository.dart';
+import 'repositories/catalog_repository.dart';
 
 import 'services/users_service.dart';
-
+import 'services/catalog_service.dart';
 
 // ===================================
 // INFRAESTRUCTURA DE LA APLICACIÓN
@@ -19,8 +20,7 @@ import 'services/users_service.dart';
 class _DatabaseRuntime {
   final PostgresDatabase postgres;
 
-  _DatabaseRuntime(AppConfig config)
-      : postgres = PostgresDatabase(config);
+  _DatabaseRuntime(AppConfig config) : postgres = PostgresDatabase(config);
 
   Future<void>? _connectionAttempt;
 
@@ -58,7 +58,6 @@ class _DatabaseRuntime {
       _postgresConnected = true;
 
       stdout.writeln('PostgreSQL conectado.');
-
     } catch (_) {
       await close();
       rethrow;
@@ -74,16 +73,12 @@ class _DatabaseRuntime {
   }
 }
 
-
 // Instancia compartida durante la vida del proceso Dart.
-final _runtime = _DatabaseRuntime(
-  AppConfig.fromEnvironment(),
-);
+final _runtime = _DatabaseRuntime(AppConfig.fromEnvironment());
 
 HttpServer? _activeServer;
 bool _shutdownRegistered = false;
 bool _shuttingDown = false;
-
 
 // ===================================
 // CIERRE DEL SERVIDOR
@@ -106,7 +101,6 @@ void _registerShutdownHandler() {
       await _runtime.close();
 
       stdout.writeln('Conexiones cerradas correctamente.');
-
     } catch (error) {
       stderr.writeln('Error cerrando la aplicación: $error');
     }
@@ -114,7 +108,6 @@ void _registerShutdownHandler() {
     exit(0);
   });
 }
-
 
 // ===================================
 // INICIAR SERVIDOR
@@ -134,34 +127,29 @@ Future<HttpServer> startServer() async {
   await _runtime.connect();
 
   // Crear repositorios.
-  final usersRepository = UsersRepository(
-    _runtime.postgres,
-  );
+  final usersRepository = UsersRepository(_runtime.postgres);
 
   // Crear servicios.
-  final usersService = UsersService(
-    usersRepository,
-  );
+  final usersService = UsersService(usersRepository);
+
+  final catalogRepository = CatalogRepository(_runtime.postgres);
+
+  final catalogService = CatalogService(catalogRepository);
 
   // Construir el handler.
   final handler = createHandler(
-    usersService: usersService
+    usersService: usersService,
+    catalogService: catalogService,
   );
 
   // Iniciar servidor HTTP.
-  final server = await shelf_io.serve(
-    handler,
-    InternetAddress.anyIPv4,
-    port,
-  );
+  final server = await shelf_io.serve(handler, InternetAddress.anyIPv4, port);
 
   _activeServer = server;
 
   server.autoCompress = true;
 
-  stdout.writeln(
-    'API escuchando en ${server.address.address}:${server.port}',
-  );
+  stdout.writeln('API escuchando en ${server.address.address}:${server.port}');
 
   return server;
 }
